@@ -19,3 +19,18 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# --- Capacitor / plugin safety net ---
+# Keep the bridge, plugin classes, and their @PluginMethod/@CapacitorPlugin
+# annotated members so the JS<->native bridge (Filesystem, Share, Haptics,
+# StatusBar) keeps resolving correctly after R8 shrinking.
+-keep class com.getcapacitor.** { *; }
+-keep class com.capacitorjs.** { *; }
+-keepclassmembers class * {
+    @com.getcapacitor.annotation.CapacitorPlugin <methods>;
+    @com.getcapacitor.PluginMethod <methods>;
+}
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keepattributes *Annotation*
+-dontwarn com.getcapacitor.**
+
