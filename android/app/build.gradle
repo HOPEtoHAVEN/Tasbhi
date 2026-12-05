@@ -20,15 +20,24 @@ android {
         }
     }
     signingConfigs {
-        // Reuse Gradle's auto-generated debug keystore to sign the release
-        // build too, so CI can produce a smaller, non-debuggable, installable
-        // APK without needing a managed signing secret.
+        // Self-signed key for a sideloaded release build (no Play Store
+        // upload involved, so a managed signing secret isn't needed).
+        // CI generates this file with keytool before the build runs;
+        // locally, `./gradlew assembleRelease` falls back to the debug
+        // keystore if this one hasn't been generated yet.
         release {
-            def debugStore = signingConfigs.debug.storeFile
-            storeFile debugStore
-            storePassword signingConfigs.debug.storePassword
-            keyAlias signingConfigs.debug.keyAlias
-            keyPassword signingConfigs.debug.keyPassword
+            def ownKeystore = file("$rootDir/app/release.keystore")
+            if (ownKeystore.exists()) {
+                storeFile ownKeystore
+                storePassword "tasbihglasspro"
+                keyAlias "tasbihkey"
+                keyPassword "tasbihglasspro"
+            } else {
+                storeFile signingConfigs.debug.storeFile
+                storePassword signingConfigs.debug.storePassword
+                keyAlias signingConfigs.debug.keyAlias
+                keyPassword signingConfigs.debug.keyPassword
+            }
         }
     }
     buildTypes {
