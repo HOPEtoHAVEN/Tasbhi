@@ -3,8 +3,11 @@
   "appName": "Tasbih Glass Pro",
   "webDir": "www",
   "bundledWebRuntime": false,
+  "backgroundColor": "#141615",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#141615",
+    "webContentsDebuggingEnabled": false
   },
   "server": {
     "androidScheme": "https"
