@@ -32,14 +32,22 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
-      - name: Generate self-sign keystore for release APK
+      - name: Prepare release keystore
         working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore app/release.keystore \
-            -storepass tasbihglasspro -keypass tasbihglasspro \
-            -alias tasbihkey -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Tasbih Glass Pro,O=nd,C=IN"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using the repo's saved signing key (stable across builds — updates install cleanly)"
+            echo "$KEYSTORE_B64" | base64 -d > app/release.keystore
+          else
+            echo "::warning::No RELEASE_KEYSTORE_B64 secret found — generating a throwaway key for this build only. This build will NOT install as an update over any other build; add the secret (see project README) to fix that permanently."
+            keytool -genkeypair -v \
+              -keystore app/release.keystore \
+              -storepass tasbihglasspro -keypass tasbihglasspro \
+              -alias tasbihkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Tasbih Glass Pro,O=nd,C=IN"
+          fi
 
       - name: Build minified release APK
         working-directory: android
