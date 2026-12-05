@@ -565,6 +565,7 @@ footer{
 
 /* Haptic Modal */
 .haptic-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+.haptic-options.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .haptic-options .pchip{min-height:44px;padding:8px 3px;font-size:12px}
 #hapticStatus{min-height:42px;overflow-wrap:anywhere;opacity:1}
 #hapticModal .mstack{margin-top:10px}
@@ -685,6 +686,7 @@ footer{
    <div class="mmeta" id="bmLast"></div>
    <div class="mmeta" id="bmSync"></div>
    <button class="mbtn glass full" id="bmWake" type="button" aria-pressed="false">Keep screen awake: Off</button>
+   <button class="mbtn glass full hide" id="bmBgLife" type="button">Keep app alive in background</button>
    <div class="mstack">
     <button class="mbtn primary" id="bmExport" type="button">
      <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 19h14"/></svg>
@@ -777,8 +779,15 @@ footer{
     <button class="pchip" id="hmNormal" type="button" aria-pressed="false">Original</button>
     <button class="pchip" id="hmMax" type="button" aria-pressed="false">MAX</button>
    </div>
+   <div class="msub hide" id="intensityLabel" style="margin-top:10px">Motor strength</div>
+   <div class="haptic-options four hide" role="group" aria-label="Vibration strength" id="intensityRow">
+    <button class="pchip" id="inLight" type="button" aria-pressed="false">Light</button>
+    <button class="pchip" id="inMedium" type="button" aria-pressed="false">Medium</button>
+    <button class="pchip" id="inStrong" type="button" aria-pressed="false">Strong</button>
+    <button class="pchip" id="inMax" type="button" aria-pressed="false">Max</button>
+   </div>
    <div class="mstats" id="hapticStatus" role="status" aria-live="polite"></div>
-   <p>MAX uses longer pulses, not higher motor power. Silent mode, DND and system haptic settings may block vibration. The app cannot detect physical movement.</p>
+   <p id="hapticNote">MAX uses longer pulses, not higher motor power. Silent mode, DND and system haptic settings may block vibration. The app cannot detect physical movement.</p>
    <div class="mstack">
     <button class="mbtn primary" id="hmTest" type="button">Test tap vibration</button>
     <button class="mbtn glass" id="hmRound" type="button">Test round vibration</button>
@@ -1409,6 +1418,7 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
  if(!isNative())return;
  var Plugins=Capacitor.Plugins||{};
  var Filesystem=Plugins.Filesystem,Share=Plugins.Share,Haptics=Plugins.Haptics,StatusBar=Plugins.StatusBar;
+ var VibrationIntensity=Plugins.VibrationIntensity,BackgroundLife=Plugins.BackgroundLife;
 
  /* Match status bar + nav bar to the app's own dark theme */
  try{
@@ -1419,25 +1429,98 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   }
  }catch(e){}
 
- /* Reliable vibration: many Android WebView builds silently ignore
-    navigator.vibrate(). Route it through the native Haptics plugin instead,
-    keeping the same call signature so the app's existing buzz() logic
-    (patterns, profiles, MAX mode) needs no changes. */
- if(Haptics&&Haptics.vibrate){
-  navigator.vibrate=function(pattern){
-   try{
-    if(Array.isArray(pattern)){
-     var delay=0;
-     pattern.forEach(function(ms,idx){
-      if(idx%2===0&&ms>0){var d=delay;setTimeout(function(){Haptics.vibrate({duration:ms}).catch(function(){})},d)}
-      delay+=ms;
-     });
-    }else if(typeof pattern==='number'&&pattern>0){
-     Haptics.vibrate({duration:pattern}).catch(function(){});
-    }
-    return true;
-   }catch(e){return false}
+ /* ---------- VIBRATION: reliability + real motor-strength control ----------
+    Plain web vibration only controls duration — the motor always buzzes at
+    its default strength. VibrationIntensity is a small custom native plugin
+    (see android/app/.../VibrationIntensityPlugin.java) that can also set
+    real amplitude on devices whose motor supports it (Android 8+, and only
+    if that specific motor reports hasAmplitudeControl()). We override
+    navigator.vibrate with the same call signature the app already uses, so
+    buzz()/hapticPattern() in the main script need no changes. */
+ var INTENSITY_KEY='tasbih_haptic_intensity_v1';
+ var intensitySteps=[[90,'Light'],[150,'Medium'],[205,'Strong'],[255,'Max']];
+ var intensityIndex=(function(){var i=Number(localStorage.getItem(INTENSITY_KEY));return Number.isInteger(i)&&i>=0&&i<intensitySteps.length?i:2})();
+ var ampSupported=false;
+
+ function vibrateOne(ms){
+  if(ms<=0)return;
+  var amp=intensitySteps[intensityIndex][0];
+  if(VibrationIntensity&&VibrationIntensity.vibrate){VibrationIntensity.vibrate({duration:ms,amplitude:amp}).catch(function(){});}
+  else if(Haptics&&Haptics.vibrate){Haptics.vibrate({duration:ms}).catch(function(){});}
+ }
+ navigator.vibrate=function(pattern){
+  try{
+   if(Array.isArray(pattern)){
+    var delay=0;
+    pattern.forEach(function(ms,idx){
+     if(idx%2===0&&ms>0){var d=delay;setTimeout(function(){vibrateOne(ms)},d)}
+     delay+=ms;
+    });
+   }else if(typeof pattern==='number'&&pattern>0){
+    vibrateOne(pattern);
+   }else if(pattern===0){
+    if(VibrationIntensity&&VibrationIntensity.cancel)VibrationIntensity.cancel().catch(function(){});
+   }
+   return true;
+  }catch(e){return false}
+ };
+
+ function applyIntensityUI(){
+  var label=intensitySteps[intensityIndex][1];
+  ['inLight','inMedium','inStrong','inMax'].forEach(function(id,idx){
+   var el=document.getElementById(id);if(!el)return;
+   var on=idx===intensityIndex;el.classList.toggle('sel',on);el.setAttribute('aria-pressed',String(on));
+  });
+  var note=document.getElementById('hapticNote');
+  if(note)note.textContent='Strength controls real motor power on this device ('+label+' selected). MAX pattern still uses longer pulses too. Silent mode, DND and system haptic settings may still block vibration.';
+ }
+ if(VibrationIntensity&&VibrationIntensity.capabilities){
+  VibrationIntensity.capabilities().then(function(r){
+   ampSupported=!!(r&&r.amplitudeControl);
+   if(ampSupported){
+    var row=document.getElementById('intensityRow'),label=document.getElementById('intensityLabel');
+    if(row)row.classList.remove('hide');if(label)label.classList.remove('hide');
+    applyIntensityUI();
+   }
+  }).catch(function(){});
+ }
+ ['inLight','inMedium','inStrong','inMax'].forEach(function(id,idx){
+  var el=document.getElementById(id);if(!el)return;
+  el.onclick=function(){
+   intensityIndex=idx;try{localStorage.setItem(INTENSITY_KEY,String(idx))}catch(e){}
+   applyIntensityUI();
+   if(typeof buzz==='function')buzz(140,{test:true});
   };
+ });
+
+ /* ---------- "Keep app alive in background" ----------
+    There is no way to stop Android from ever killing a backgrounded app —
+    that's an OS/manufacturer decision. The one real, standard lever an app
+    has is asking the user to exempt it from battery-optimization/Doze
+    throttling (same system prompt WhatsApp etc. use), which genuinely
+    reduces how eagerly Android suspends it. It is not a guarantee, and some
+    phone brands (MIUI/ColorOS/etc.) layer their own extra task killers that
+    only that phone's own battery-settings app can disable. */
+ if(BackgroundLife){
+  var bgBtn=document.getElementById('bmBgLife');
+  function refreshBgLife(){
+   BackgroundLife.isIgnoringBatteryOptimizations().then(function(r){
+    if(!bgBtn)return;
+    if(!r||!r.supported){bgBtn.classList.add('hide');return}
+    bgBtn.classList.remove('hide');
+    if(r.ignoring){bgBtn.textContent='Background protection: already allowed ✓';bgBtn.disabled=true}
+    else{bgBtn.textContent='Keep app alive in background';bgBtn.disabled=false}
+   }).catch(function(){});
+  }
+  if(bgBtn){
+   bgBtn.onclick=function(){
+    if(typeof buzz==='function')buzz(30);
+    BackgroundLife.requestIgnoreBatteryOptimizations().then(function(){setTimeout(refreshBgLife,800)}).catch(function(){});
+   };
+   var bakBtn=document.getElementById('bak');
+   if(bakBtn)bakBtn.addEventListener('click',refreshBgLife);
+   refreshBgLife();
+  }
  }
 
  /* Export/Download: Android WebViews cannot save a Blob via <a download>.
@@ -1452,7 +1535,7 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
     var content=backupText();
     var written=await Filesystem.writeFile({path:fileName,data:content,directory:'CACHE',encoding:'utf8'});
     buzz(45);
-    await Share.share({title:'Tasbih Backup',text:'Tasbih Glass Pro backup',url:written.uri,dialogTitle:'Save or share backup'});
+    await Share.share({title:'Tasbih Backup',text:'Tasbih Pro backup',url:written.uri,dialogTitle:'Save or share backup'});
     putLocal(DOWNLOAD,new Date().toLocaleString('en-IN'));
     putLocal(DOWNLOAD_REV,backupIdentity());
     refreshBackup();
