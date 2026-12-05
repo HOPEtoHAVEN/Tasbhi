@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#141615">
-<title>Tasbih Glass Pro V11.3</title>
+<title>Tasbih Pro</title>
 <style>
 :root{
  --g:#00e676;
@@ -1277,22 +1277,42 @@ function pulse(done){
  p.addEventListener('animationend',cleanup,{once:true});
  setTimeout(cleanup,done?480:380);
 }
-function count(e){if(!ready||activeModal)return null;const i=S.i;if(add(S.a[i],projectedTaps[i])>=MAX||S.r[i]>=MAX)return null;
+/* Tap is split into begin -> confirm/cancel so a swipe/drag that starts or
+   passes over the round counter never increments the real count: the
+   pulse/haptic/sound still fire the instant the finger touches down (so a
+   genuine tap still feels 0ms), but the actual persisted count only commits
+   once the finger lifts cleanly without dragging past DRAG_CANCEL_PX. A
+   cancelled tap removes its own journal entry and never calls mutate(), so
+   it never touches the versioned backup/restore state at all. */
+const DRAG_CANCEL_PX=12;
+function beginTap(e){if(!ready||activeModal)return null;const i=S.i;if(add(S.a[i],projectedTaps[i])>=MAX||S.r[i]>=MAX)return null;
  const done=(S.c[i]+projectedTaps[i]+1)%S.t[i]===0,op={id:sessionId+'-'+(++tapSeq),i,day:dayKey(),time:Date.now(),interactive:true};
  op.saved=putLocal(JOURNAL+op.id,JSON.stringify({i,day:op.day,time:op.time}));
  if(!op.saved&&!storageWarning){storageWarning=true;toast('Tap journal unavailable — keep app open until saved',3000)}
- liveTaps.set(op.id,op);projectedTaps[i]++;renderCount();pulse(done);if(done)toast('Round complete ✓',1400);
+ liveTaps.set(op.id,op);pulse(done);
  const delayed=!!e&&e.pointerType!=='mouse'&&navigator.userActivation?.hasBeenActive===false;
  const feedback={done,haptic:delayed,audio:delayed};
  if(!delayed){feedback.haptic=buzz(hapticPattern(done))==='rejected'&&!!e&&e.pointerType!=='mouse';playSound(done)}
- mutate(()=>{dropProjection(op.id);if(S.receipts[op.id]||(op.saved&&localOK&&getLocal(JOURNAL+op.id)===null)){renderCount();return false}if(!applyTap(op)){toast('Counter limit reached');renderCount();return false}return true},{journalId:op.saved?op.id:null}).finally(()=>{dropProjection(op.id);renderCount()});return feedback;
+ return {op,feedback,done};
 }
+function confirmTap(op,done){
+ projectedTaps[op.i]++;renderCount();if(done)toast('Round complete ✓',1400);
+ mutate(()=>{dropProjection(op.id);if(S.receipts[op.id]||(op.saved&&localOK&&getLocal(JOURNAL+op.id)===null)){renderCount();return false}if(!applyTap(op)){toast('Counter limit reached');renderCount();return false}return true},{journalId:op.saved?op.id:null}).finally(()=>{dropProjection(op.id);renderCount()});
+}
+function cancelTap(op){liveTaps.delete(op.id);removeJournal(op.id)}
+function instantCount(){const r=beginTap();if(r){confirmTap(r.op,r.done);return r.feedback}return null}
 let contact=null,keyPulse=0;
-b.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||contact||activeModal)return;e.preventDefault();clearTimeout(keyPulse);b.classList.add('p');contact={id:e.pointerId,feedback:count(e)};try{b.setPointerCapture(e.pointerId)}catch{}});
-function endContact(e){if(!contact||e.pointerId!==contact.id)return;const f=contact.feedback;contact=null;b.classList.remove('p');if(e.type==='pointerup'&&f){if(f.haptic)buzz(hapticPattern(f.done));if(f.audio)playSound(f.done)}}
+function dist(e,x,y){return Math.hypot(e.clientX-x,e.clientY-y)}
+b.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||contact||activeModal)return;e.preventDefault();clearTimeout(keyPulse);b.classList.add('p');const r=beginTap(e);contact=r?{id:e.pointerId,x:e.clientX,y:e.clientY,op:r.op,feedback:r.feedback,done:r.done,settled:false}:{id:e.pointerId,settled:true};try{b.setPointerCapture(e.pointerId)}catch{}});
+b.addEventListener('pointermove',e=>{if(!contact||e.pointerId!==contact.id||contact.settled)return;if(dist(e,contact.x,contact.y)>DRAG_CANCEL_PX){contact.settled=true;cancelTap(contact.op);b.classList.remove('p')}});
+function endContact(e){if(!contact||e.pointerId!==contact.id)return;const c=contact;contact=null;b.classList.remove('p');
+ if(c.settled)return;
+ if(e.type==='pointerup'){confirmTap(c.op,c.done);const f=c.feedback;if(f){if(f.haptic)buzz(hapticPattern(f.done));if(f.audio)playSound(f.done)}}
+ else cancelTap(c.op);
+}
 for(const k of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(k,endContact);
-addEventListener('blur',()=>{contact=null;clearTimeout(keyPulse);b.classList.remove('p')});
-function keyboardCount(){b.classList.add('p');clearTimeout(keyPulse);keyPulse=setTimeout(()=>{if(!contact)b.classList.remove('p')},85);count()}
+addEventListener('blur',()=>{if(contact&&!contact.settled)cancelTap(contact.op);contact=null;clearTimeout(keyPulse);b.classList.remove('p')});
+function keyboardCount(){b.classList.add('p');clearTimeout(keyPulse);keyPulse=setTimeout(()=>{if(!contact)b.classList.remove('p')},85);instantCount()}
 b.addEventListener('click',e=>{if(e.button===0&&e.detail===0&&!e.pointerType)keyboardCount()});
 b.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)keyboardCount()}});
 b.oncontextmenu=e=>e.preventDefault();
