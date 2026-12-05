@@ -1,0 +1,12 @@
+{
+  "appId": "com.nd.tasbihglasspro",
+  "appName": "Tasbih Glass Pro",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
