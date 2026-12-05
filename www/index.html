@@ -1364,5 +1364,77 @@ async function boot(){
 }
 queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — export often',4000)});
 </script>
+
+<!-- ---------- NATIVE APP BRIDGE (Capacitor) ----------
+     Only runs inside the packaged Android app, never in a plain browser.
+     Fixes: status bar color, reliable vibration, and backup export/import
+     that Android WebViews cannot do with plain web APIs. -->
+<script>
+(function(){
+ function isNative(){return typeof Capacitor!=='undefined'&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()}
+ if(!isNative())return;
+ var Plugins=Capacitor.Plugins||{};
+ var Filesystem=Plugins.Filesystem,Share=Plugins.Share,Haptics=Plugins.Haptics,StatusBar=Plugins.StatusBar;
+
+ /* Match status bar + nav bar to the app's own dark theme */
+ try{
+  if(StatusBar){
+   StatusBar.setBackgroundColor({color:'#141615'}).catch(function(){});
+   StatusBar.setStyle({style:'DARK'}).catch(function(){});
+   if(StatusBar.setOverlaysWebView)StatusBar.setOverlaysWebView({overlay:false}).catch(function(){});
+  }
+ }catch(e){}
+
+ /* Reliable vibration: many Android WebView builds silently ignore
+    navigator.vibrate(). Route it through the native Haptics plugin instead,
+    keeping the same call signature so the app's existing buzz() logic
+    (patterns, profiles, MAX mode) needs no changes. */
+ if(Haptics&&Haptics.vibrate){
+  navigator.vibrate=function(pattern){
+   try{
+    if(Array.isArray(pattern)){
+     var delay=0;
+     pattern.forEach(function(ms,idx){
+      if(idx%2===0&&ms>0){var d=delay;setTimeout(function(){Haptics.vibrate({duration:ms}).catch(function(){})},d)}
+      delay+=ms;
+     });
+    }else if(typeof pattern==='number'&&pattern>0){
+     Haptics.vibrate({duration:pattern}).catch(function(){});
+    }
+    return true;
+   }catch(e){return false}
+  };
+ }
+
+ /* Export/Download: Android WebViews cannot save a Blob via <a download>.
+    Write the backup to the app's cache and hand it to the native Share
+    sheet, so the user can save it to Files/Drive/WhatsApp/etc. */
+ var exportBtn=document.getElementById('bmExport');
+ if(exportBtn&&Filesystem&&Share){
+  exportBtn.onclick=async function(){
+   if(typeof pending!=='undefined'&&pending){toast('Saving recent taps — try export again');return}
+   try{
+    var fileName='tasbih-backup-'+dayKey()+'.json';
+    var content=backupText();
+    var written=await Filesystem.writeFile({path:fileName,data:content,directory:'CACHE',encoding:'utf8'});
+    buzz(45);
+    await Share.share({title:'Tasbih Backup',text:'Tasbih Glass Pro backup',url:written.uri,dialogTitle:'Save or share backup'});
+    putLocal(DOWNLOAD,new Date().toLocaleString('en-IN'));
+    putLocal(DOWNLOAD_REV,backupIdentity());
+    refreshBackup();
+    toast('Backup ready — choose where to save it',2600);
+   }catch(err){
+    toast('Could not prepare file — try Copy Code instead',2800);
+   }
+  };
+ }
+
+ /* Import: make sure tapping the label reliably opens the native file picker */
+ var importLabel=document.getElementById('bmImportLbl'),importInput=document.getElementById('imp');
+ if(importLabel&&importInput){
+  importLabel.onclick=function(){buzz(25);importInput.click()};
+ }
+})();
+</script>
 </body>
 </html>
