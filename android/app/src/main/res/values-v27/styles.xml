@@ -8,4 +8,17 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">@color/colorPrimaryDark</item>
     </style>
+
+    <!-- Same reasoning as values-v23: the real running theme post-splash is
+         AppTheme.NoActionBar, so it needs its own matching status/nav bar
+         color — the plain AppTheme override above never actually applies
+         once the splash hands off. -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/splashBackground</item>
+        <item name="android:statusBarColor">@color/colorPrimaryDark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/colorPrimaryDark</item>
+    </style>
 </resources>

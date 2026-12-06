@@ -623,7 +623,7 @@ footer{
   <div class="t"><b>Tasbih</b><small id="pos">1/12</small></div>
   <button class="ib" id="rst" type="button" aria-label="Hold to clear current count"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
   <button class="ib" id="vib" type="button" aria-label="Vibration settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8"/></svg></button>
-  <button class="ib" id="snd" type="button" aria-label="Toggle sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+  <button class="ib" id="snd" type="button" aria-label="Toggle sound. Hold for volume"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
   <button class="ib" id="fnt" type="button" aria-label="Text size: Default"><span style="font-weight:700;font-size:14px;letter-spacing:-0.5px;line-height:1">Aa</span></button>
  </header>
 
@@ -810,6 +810,30 @@ footer{
    </div>
    <p>Tests do not change your Tasbih count.</p>
    <div class="macts"><button class="mbtn cancel" id="hmClose" type="button">Close</button></div>
+  </div>
+ </div>
+ <div class="notice-slot"></div>
+</div>
+
+<!-- 5B. SOUND MODAL (hold the sound icon to open) -->
+<div class="modal" inert aria-hidden="true" id="soundModal" role="dialog" aria-modal="true" aria-labelledby="smTitle">
+ <div class="modal-scroll">
+  <div class="mbox">
+   <h3 id="smTitle">Sound</h3>
+   <div class="msub">Tap volume, and the chime at the end of a round</div>
+   <div class="haptic-options four" role="group" aria-label="Sound volume">
+    <button class="pchip" id="smOff" type="button" aria-pressed="false">Off</button>
+    <button class="pchip" id="smQuiet" type="button" aria-pressed="false">Quiet</button>
+    <button class="pchip" id="smNormal" type="button" aria-pressed="false">Normal</button>
+    <button class="pchip" id="smLoud" type="button" aria-pressed="false">Loud</button>
+   </div>
+   <p>Sounds are generated on the device — nothing is downloaded, so this never adds to the app's size. Silent mode and system media-volume still apply.</p>
+   <div class="mstack">
+    <button class="mbtn primary" id="smTestTap" type="button">Test tap sound</button>
+    <button class="mbtn glass" id="smTestDone" type="button">Test round-complete chime</button>
+   </div>
+   <p>Tests do not change your Tasbih count.</p>
+   <div class="macts"><button class="mbtn cancel" id="smClose" type="button">Close</button></div>
   </div>
  </div>
  <div class="notice-slot"></div>
@@ -1135,7 +1159,7 @@ function renderCount(){const i=S.i,n=projectedTaps[i],total=S.c[i]+n,c=fmt(total
  b.setAttribute('aria-label',`${D[i][1]}, ${c} of ${fmt(S.t[i])}, tap to count`);rnd.textContent='Rounds: '+fmt(add(S.r[i],Math.floor(total/S.t[i])));pos.textContent=`${i+1}/${N}  •  this dhikr: ${fmt(add(S.a[i],n))}`;
 }
 function render(){const i=S.i;renderCount();
- $('snd').classList.toggle('off',!S.s);$('snd').setAttribute('aria-pressed',String(!!S.s));renderHaptics();
+ $('snd').classList.toggle('off',!S.s);$('snd').setAttribute('aria-pressed',String(!!S.s));renderHaptics();renderSoundUI();
  $('prev').style.visibility=i?'visible':'hidden';$('next').style.visibility=i<N-1?'visible':'hidden';
  for(let k=0;k<N;k++){dots[k].className=k===i?'a':'';track.children[k].setAttribute('aria-hidden',String(k!==i));track.children[k].inert=k!==i}
  if(lastTheme!==S.th){lastTheme=S.th;const t=themes[S.th%themes.length];document.documentElement.style.setProperty('--g',t[0]);document.documentElement.style.setProperty('--g2',t[1])}
@@ -1201,15 +1225,22 @@ addEventListener('pagehide',stopHaptics);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHaptics()});
 
 /* ---------- MOBILE AUDIO ENGINE ---------- */
+/* Volume is a plain gain multiplier on the same tiny synthesized tones that
+   already existed — no new audio files, so this never adds to app size. */
+const SOUND_VOL_KEY='tasbih_sound_vol_v1';
+const soundSteps=[[0.35,'Quiet'],[0.7,'Normal'],[1,'Loud']];
+let soundVolIndex=1;
+try{const sv=parseInt(localStorage.getItem(SOUND_VOL_KEY),10);if(sv>=0&&sv<soundSteps.length)soundVolIndex=sv}catch{}
+function currentVol(){return soundSteps[soundVolIndex][0]}
 let ac=null,normal=null,complete=null,voices=new Set(),fallback=[],fallbackDone=[],fallbackIndex=0,doneIndex=0;
 function wave(data,sr,freqs,dur){for(let i=0;i<data.length;i++){const t=i/sr;let v=0;for(const f of freqs)v+=Math.sin(6.2831853*f*t);data[i]=v/freqs.length*Math.exp(-t*7/dur)*.9}}
 function makeSound(freqs,dur){const n=Math.floor(ac.sampleRate*dur),buf=ac.createBuffer(1,n,ac.sampleRate);wave(buf.getChannelData(0),ac.sampleRate,freqs,dur);return buf}
 function wavURL(freqs,dur){const sr=22050,n=Math.floor(sr*dur),buf=new ArrayBuffer(44+n*2),v=new DataView(buf),data=new Float32Array(n);wave(data,sr,freqs,dur);const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++)v.setInt16(44+i*2,data[i]*32767,true);const bytes=new Uint8Array(buf);let binary='';for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return 'data:audio/wav;base64,'+btoa(binary)}
 function initFallback(){if(fallback.length&&fallbackDone.length)return;try{const tapURL=wavURL([1100,1650],.06),doneURL=wavURL([660,990,1320],.45);const make=u=>{const a=new Audio();a.preload='auto';a.volume=1;a.muted=false;a.src=u;return a};fallback=Array.from({length:4},()=>make(tapURL));fallbackDone=Array.from({length:2},()=>make(doneURL))}catch{}}
 function unlockAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;if(!ac||ac.state==='closed'){try{ac=new AC({latencyHint:'interactive'})}catch{ac=new AC()}normal=makeSound([1100,1650],.06);complete=makeSound([660,990,1320],.45)}if(ac.state!=='running'){const p=ac.resume();if(p?.catch)p.catch(()=>{})}return ac.state==='running'}catch{return false}}
-function webTone(done){if(!ac||!normal||!complete||ac.state==='closed')return false;try{if(voices.size>=4){const first=voices.values().next().value;try{first.stop()}catch{}voices.delete(first)}const node=ac.createBufferSource();node.buffer=done?complete:normal;node.connect(ac.destination);voices.add(node);node.onended=()=>{voices.delete(node);node.disconnect()};node.start(0);return true}catch{return false}}
+function webTone(done){if(!ac||!normal||!complete||ac.state==='closed')return false;try{if(voices.size>=4){const first=voices.values().next().value;try{first.stop()}catch{}voices.delete(first)}const node=ac.createBufferSource();node.buffer=done?complete:normal;const gain=ac.createGain();gain.gain.value=currentVol();node.connect(gain);gain.connect(ac.destination);voices.add(node);node.onended=()=>{voices.delete(node);node.disconnect();gain.disconnect()};node.start(0);return true}catch{return false}}
 function playSound(done,force=false){if(!S.s&&!force)return;const running=unlockAudio();if(running&&webTone(done))return;
- try{initFallback();const pool=done?fallbackDone:fallback;const a=pool[(done?doneIndex++:fallbackIndex++)%pool.length];if(a){a.pause();a.currentTime=0;a.muted=false;a.volume=1;const result=a.play();if(result?.catch)result.catch(()=>{if((S.s||force)&&ac?.state==='running')webTone(done)});return}}catch{}
+ try{initFallback();const pool=done?fallbackDone:fallback;const a=pool[(done?doneIndex++:fallbackIndex++)%pool.length];if(a){a.pause();a.currentTime=0;a.muted=false;a.volume=currentVol();const result=a.play();if(result?.catch)result.catch(()=>{if((S.s||force)&&ac?.state==='running')webTone(done)});return}}catch{}
  if(ac?.state==='running')webTone(done);
 }
 function stopAudio(){for(const node of voices){try{node.stop()}catch{}}voices.clear();for(const a of [...fallback,...fallbackDone]){try{a.pause();a.currentTime=0}catch{}}}
@@ -1381,7 +1412,32 @@ $('hmRound').onclick=()=>{buzz(hapticPattern(true),{test:true});renderHaptics()}
 $('hmMotor').onclick=()=>{buzz(500,{test:true});renderHaptics()};
 $('hmClose').onclick=closeModals;
 
-$('snd').onclick=()=>{if(!ready)return;const enabling=!S.s;if(enabling)playSound(false,true);else stopAudio();mutate(()=>{S.s^=1;toast('Sound '+(S.s?'on':'off'))},{urgent:true})};
+/* Sound: quick tap still just toggles on/off like before. Hold the icon to
+   open volume control (same "tap vs hold" language as the reset button). */
+function toggleSound(){if(!ready)return;const enabling=!S.s;if(enabling)playSound(false,true);else stopAudio();mutate(()=>{S.s^=1;toast('Sound '+(S.s?'on':'off'))},{urgent:true})}
+function renderSoundUI(){
+ const off=!S.s;
+ for(const [id,idx] of [['smOff',-1],['smQuiet',0],['smNormal',1],['smLoud',2]]){
+  const el=$(id);if(!el)continue;const sel=off?idx===-1:idx===soundVolIndex;
+  el.classList.toggle('sel',sel);el.setAttribute('aria-pressed',String(sel));
+ }
+}
+function setSoundLevel(idx){
+ soundVolIndex=idx;try{localStorage.setItem(SOUND_VOL_KEY,String(idx))}catch{}
+ if(!S.s)mutate(()=>{S.s=1},{urgent:true});
+ renderSoundUI();playSound(false,true);
+}
+let sndHold=0,sndHeld=false;const sndBtn=$('snd');
+sndBtn.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||booting)return;sndHeld=false;sndHold=setTimeout(()=>{sndHeld=true;buzz(30);renderSoundUI();openModal($('soundModal'))},550)});
+for(const k of ['pointerup','pointercancel','pointerleave','lostpointercapture'])sndBtn.addEventListener(k,e=>{clearTimeout(sndHold);sndHold=0;if(k==='pointerup'&&!sndHeld&&!booting)toggleSound();sndHeld=false});
+sndBtn.onclick=e=>{if(e.detail===0&&!booting)toggleSound()};
+$('smOff').onclick=()=>{if(S.s)toggleSound();renderSoundUI()};
+$('smQuiet').onclick=()=>setSoundLevel(0);
+$('smNormal').onclick=()=>setSoundLevel(1);
+$('smLoud').onclick=()=>setSoundLevel(2);
+$('smTestTap').onclick=()=>playSound(false,true);
+$('smTestDone').onclick=()=>playSound(true,true);
+$('smClose').onclick=closeModals;
 $('theme').onclick=()=>{buzz(45);mutate(()=>{S.th=(S.th%themes.length+1)%themes.length;toast(themes[S.th][2])},{urgent:true})};
 
 /* ---------- TEXT SIZE (reading text only — dhikr card + tap counter; UI

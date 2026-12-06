@@ -7,4 +7,20 @@
         <item name="android:statusBarColor">@color/colorPrimaryDark</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- The running activity's actual post-splash theme is AppTheme.NoActionBar
+         (see values/styles.xml postSplashScreenTheme), NOT the plain AppTheme
+         above — so the status-bar color override must be repeated here too,
+         or the status bar silently reverts to the system default the instant
+         the splash screen hands off, until the JS StatusBar plugin call
+         catches up a moment later. That gap was the "status bar doesn't
+         match anymore" regression introduced when the splash screen was
+         added. -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/splashBackground</item>
+        <item name="android:statusBarColor">@color/colorPrimaryDark</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>
