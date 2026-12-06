@@ -1438,9 +1438,13 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
     navigator.vibrate with the same call signature the app already uses, so
     buzz()/hapticPattern() in the main script need no changes. */
  var INTENSITY_KEY='tasbih_haptic_intensity_v1';
- var intensitySteps=[[90,'Light'],[150,'Medium'],[205,'Strong'],[255,'Max']];
- var intensityIndex=(function(){var i=Number(localStorage.getItem(INTENSITY_KEY));return Number.isInteger(i)&&i>=0&&i<intensitySteps.length?i:2})();
- var ampSupported=false;
+ /* Widened spread (was 90/150/205/255) so a device that DOES support
+    amplitude control shows a clearly felt difference between levels —
+    many motors have a narrow usable range, so a tight spread near the top
+    felt identical even when amplitude was technically changing. */
+ var intensitySteps=[[28,'Light'],[90,'Medium'],[170,'Strong'],[255,'Max']];
+ var intensityIndex=(function(){var i=Number(localStorage.getItem(INTENSITY_KEY));return Number.isInteger(i)&&i>=0&&i<intensitySteps.length?i:3})();
+ var ampSupported=null; // null = not checked yet, true/false = known
 
  function vibrateOne(ms){
   if(ms<=0)return;
@@ -1472,24 +1476,28 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
    var on=idx===intensityIndex;el.classList.toggle('sel',on);el.setAttribute('aria-pressed',String(on));
   });
   var note=document.getElementById('hapticNote');
-  if(note)note.textContent='Strength controls real motor power on this device ('+label+' selected). MAX pattern still uses longer pulses too. Silent mode, DND and system haptic settings may still block vibration.';
+  if(!note)return;
+  if(ampSupported===true)note.textContent='Your phone\'s motor reports real strength control — '+label+' selected. Silent mode, DND and system haptic settings may still block vibration.';
+  else if(ampSupported===false)note.textContent='Your phone\'s vibration motor does NOT report support for real strength control — every level above will feel the same on this device (this is a hardware limit, not a bug). Your choice is still saved in case you switch devices later.';
+  else note.textContent='Checking this device\'s vibration motor…';
+ }
+ function showIntensityRow(){
+  var row=document.getElementById('intensityRow'),label=document.getElementById('intensityLabel');
+  if(row)row.classList.remove('hide');if(label)label.classList.remove('hide');
  }
  if(VibrationIntensity&&VibrationIntensity.capabilities){
+  showIntensityRow();applyIntensityUI();
   VibrationIntensity.capabilities().then(function(r){
    ampSupported=!!(r&&r.amplitudeControl);
-   if(ampSupported){
-    var row=document.getElementById('intensityRow'),label=document.getElementById('intensityLabel');
-    if(row)row.classList.remove('hide');if(label)label.classList.remove('hide');
-    applyIntensityUI();
-   }
-  }).catch(function(){});
+   applyIntensityUI();
+  }).catch(function(){ampSupported=false;applyIntensityUI()});
  }
  ['inLight','inMedium','inStrong','inMax'].forEach(function(id,idx){
   var el=document.getElementById(id);if(!el)return;
   el.onclick=function(){
    intensityIndex=idx;try{localStorage.setItem(INTENSITY_KEY,String(idx))}catch(e){}
    applyIntensityUI();
-   if(typeof buzz==='function')buzz(140,{test:true});
+   if(typeof buzz==='function')buzz(220,{test:true});
   };
  });
 
