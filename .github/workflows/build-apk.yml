@@ -26,6 +26,12 @@ jobs:
       - name: Install npm dependencies
         run: npm install
 
+      - name: Stamp build version (for in-app "check for updates")
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          sed -i "s/__BUILD_SHA__/$SHA/" www/index.html
+          echo "Stamped build as $SHA"
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
