@@ -1427,9 +1427,13 @@ function setSoundLevel(idx){
  if(!S.s)mutate(()=>{S.s=1},{urgent:true});
  renderSoundUI();playSound(false,true);
 }
-let sndHold=0,sndHeld=false;const sndBtn=$('snd');
-sndBtn.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||booting)return;sndHeld=false;sndHold=setTimeout(()=>{sndHeld=true;buzz(30);renderSoundUI();openModal($('soundModal'))},550)});
-for(const k of ['pointerup','pointercancel','pointerleave','lostpointercapture'])sndBtn.addEventListener(k,e=>{clearTimeout(sndHold);sndHold=0;if(k==='pointerup'&&!sndHeld&&!booting)toggleSound();sndHeld=false});
+let sndHold=0,sndHeld=false,sndPointerId=null;const sndBtn=$('snd');
+/* Tracks the gesture by pointerId (same pattern as the main tap button's
+   `contact`) so a second, non-primary finger touching this small button
+   while the hold-timer is pending can't clear/retrigger it and cause a
+   double toggle. */
+sndBtn.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||booting||sndPointerId!==null)return;sndPointerId=e.pointerId;sndHeld=false;sndHold=setTimeout(()=>{sndHeld=true;buzz(30);renderSoundUI();openModal($('soundModal'))},550)});
+for(const k of ['pointerup','pointercancel','pointerleave','lostpointercapture'])sndBtn.addEventListener(k,e=>{if(e.pointerId!==sndPointerId)return;clearTimeout(sndHold);sndHold=0;sndPointerId=null;if(k==='pointerup'&&!sndHeld&&!booting)toggleSound();sndHeld=false});
 sndBtn.onclick=e=>{if(e.detail===0&&!booting)toggleSound()};
 $('smOff').onclick=()=>{if(S.s)toggleSound();renderSoundUI()};
 $('smQuiet').onclick=()=>setSoundLevel(0);
