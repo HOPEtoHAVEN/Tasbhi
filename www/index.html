@@ -1419,6 +1419,25 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
  var Plugins=Capacitor.Plugins||{};
  var Filesystem=Plugins.Filesystem,Share=Plugins.Share,Haptics=Plugins.Haptics,StatusBar=Plugins.StatusBar;
  var VibrationIntensity=Plugins.VibrationIntensity,BackgroundLife=Plugins.BackgroundLife;
+ var AppBoot=Plugins.AppBoot;
+
+ /* ---------- SPLASH HANDOFF: tell native "the real UI is painted now" ----------
+    MainActivity holds the splash screen on top of a flag (AppBootPlugin.ready)
+    instead of guessing a fixed delay. Two nested requestAnimationFrame calls
+    is the standard reliable signal that the browser has actually painted a
+    frame (the first rAF only guarantees a frame is *about* to be drawn; by
+    the second one it has been) — so this fires the instant the real app is
+    visible on screen, not a moment earlier (which was the black-flash gap)
+    and not a moment later (which would feel slow). */
+ try{
+  if(AppBoot&&AppBoot.ready){
+   requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+     AppBoot.ready().catch(function(){});
+    });
+   });
+  }
+ }catch(e){}
 
  /* Match status bar + nav bar to the app's own dark theme */
  try{

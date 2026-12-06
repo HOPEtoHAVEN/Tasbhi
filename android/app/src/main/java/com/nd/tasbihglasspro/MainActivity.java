@@ -11,6 +11,8 @@ public class MainActivity extends BridgeActivity {
         // while the bridge is still being built.
         registerPlugin(VibrationIntensityPlugin.class);
         registerPlugin(BackgroundLifePlugin.class);
+        registerPlugin(AppBootPlugin.class);
+        AppBootPlugin.ready = false;
 
         // Must also be called before super.onCreate()/setContentView(). On
         // API < 31 this is what makes the splash theme actually work —
@@ -20,16 +22,21 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         // The system normally drops the splash the instant the Activity's
-        // window has drawn ANY frame — which can be slightly before the
-        // WebView has actually finished spinning up and painted the real
-        // page. That gap showed up as a brief black flash right after the
-        // logo. Holding the (already branded, non-black) splash on screen
-        // for this short fixed window closes that gap, since it covers the
-        // WebView's cold-start time on virtually any device without being
-        // long enough to read as a deliberate delay.
+        // window has drawn ANY frame — which can be before the WebView has
+        // actually painted the real page, showing as a brief black flash
+        // right after the logo. A blind fixed delay was tried before and
+        // still wasn't always enough on slower devices, so this now polls a
+        // precise signal instead: index.html's native-bridge script calls
+        // AppBoot.ready() itself, via double-requestAnimationFrame, the
+        // instant the browser has genuinely painted a real frame of the
+        // app. The splash drops exactly then — no earlier (no flash) and no
+        // later than necessary (no artificial delay). MAX_SPLASH_MS is only
+        // a safety net in case that signal is ever missed, so the splash
+        // can never hang indefinitely.
         final long splashStart = System.currentTimeMillis();
-        final long MIN_SPLASH_MS = 260;
-        splashScreen.setKeepOnScreenCondition(() -> System.currentTimeMillis() - splashStart < MIN_SPLASH_MS);
+        final long MAX_SPLASH_MS = 1500;
+        splashScreen.setKeepOnScreenCondition(() ->
+                !AppBootPlugin.ready && (System.currentTimeMillis() - splashStart) < MAX_SPLASH_MS);
         splashScreen.setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
     }
 }
