@@ -1,5 +1,6 @@
 package com.nd.tasbihglasspro;
 
+import android.app.backup.BackupManager;
 import android.os.Bundle;
 import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
@@ -54,5 +55,30 @@ public class MainActivity extends BridgeActivity {
         splashScreen.setKeepOnScreenCondition(() ->
                 !AppBootPlugin.ready && (System.currentTimeMillis() - splashStart) < MAX_SPLASH_MS);
         splashScreen.setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());
+    }
+
+    // "Auto backup to Google Drive, every time I close the app": this is the
+    // real, honest version of that an app is actually allowed to do.
+    // android:allowBackup + the backup-rules XML files already make this
+    // app eligible for Android's own Auto Backup, which silently saves app
+    // data (the tasbih counts, stored in the WebView's Local
+    // Storage/IndexedDB) to the user's Google account — but Android decides
+    // the actual timing itself (normally once the device is idle, charging
+    // and on Wi-Fi), and deliberately does not let any app force an
+    // immediate cloud upload on its own schedule — that's an intentional
+    // battery/data-usage protection, not a gap in this app. What an app CAN
+    // do is tell the system "something changed, a backup is worth doing
+    // soon" — which is exactly what this does every time the app is
+    // backgrounded/closed, so a backup is as likely to happen as soon as
+    // possible afterwards, without needing any Google sign-in inside the
+    // app itself.
+    @Override
+    public void onPause() {
+        super.onPause();
+        try {
+            new BackupManager(this).dataChanged();
+        } catch (Exception ignored) {
+            // Never worth crashing the app over a backup hint.
+        }
     }
 }

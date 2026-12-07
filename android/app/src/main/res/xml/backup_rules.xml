@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Legacy Android Auto Backup rules (used on API 23-30; superseded by
+  data_extraction_rules.xml on API 31+, but kept for older devices).
+
+  Without this file, Android's default Auto Backup already includes almost
+  the entire app data directory, so this mostly exists to make it explicit
+  and guaranteed rather than left to an implicit default: the tasbih counts
+  live in the WebView's own Local Storage/IndexedDB (under app_webview/),
+  which is exactly what "root" + that path below covers.
+-->
+<full-backup-content>
+    <include domain="root" path="app_webview/" />
+    <include domain="sharedpref" path="." />
+    <include domain="database" path="." />
+</full-backup-content>
