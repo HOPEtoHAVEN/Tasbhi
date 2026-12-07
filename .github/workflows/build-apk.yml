@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -67,3 +70,22 @@ jobs:
         with:
           name: tasbih-glass-pro-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+
+      # Actions artifacts above expire after this repo's retention period
+      # (GitHub's default is 90 days) and need a GitHub login to download.
+      # A GitHub Release doesn't expire and its asset is a plain public
+      # download link, so it's a far more durable place to actually send
+      # people the APK from. "latest" is a fixed, reusable tag — every
+      # build replaces its one asset rather than piling up old releases.
+      - name: Publish permanent download (GitHub Release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          cp android/app/build/outputs/apk/release/app-release.apk "tasbih-pro-$SHA.apk"
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create latest "tasbih-pro-$SHA.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Tasbih Pro (build $SHA)" \
+            --notes "Automated build from commit $SHA. Always the current version — installs over the existing app, no uninstall needed." \
+            --latest
