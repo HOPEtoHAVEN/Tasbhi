@@ -1,8 +1,6 @@
 name: Build Tasbih APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch: {}
 
 permissions:
@@ -71,21 +69,18 @@ jobs:
           name: tasbih-glass-pro-apk
           path: android/app/build/outputs/apk/release/app-release.apk
 
-      # Actions artifacts above expire after this repo's retention period
-      # (GitHub's default is 90 days) and need a GitHub login to download.
-      # A GitHub Release doesn't expire and its asset is a plain public
-      # download link, so it's a far more durable place to actually send
-      # people the APK from. "latest" is a fixed, reusable tag — every
-      # build replaces its one asset rather than piling up old releases.
-      - name: Publish permanent download (GitHub Release)
+      # One-off recovery build: publishes ONLY its own permanent release
+      # (does not touch "latest" at all) — this preserves the exact build
+      # that existed right before the auto-backup feature was added, so it
+      # stays available to roll back to.
+      - name: Publish this build's permanent release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHA=$(git rev-parse --short HEAD)
           cp android/app/build/outputs/apk/release/app-release.apk "tasbih-pro-$SHA.apk"
-          gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create latest "tasbih-pro-$SHA.apk" \
+          gh release create "build-$SHA" "tasbih-pro-$SHA.apk" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Tasbih Pro (build $SHA)" \
-            --notes "Automated build from commit $SHA. Always the current version — installs over the existing app, no uninstall needed." \
-            --latest
+            --title "Tasbih Pro (build $SHA) — before auto-backup feature" \
+            --notes "Permanent build from commit $SHA — the last build before the Google-account auto-backup feature was added. Install this if you want to roll back and remove that feature; this version is never deleted or replaced." \
+            --latest=false
