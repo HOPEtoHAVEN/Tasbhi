@@ -21,20 +21,36 @@ public class MainActivity extends BridgeActivity {
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
 
+        // Give the WebView itself (not just the Activity window) an opaque
+        // background matching the app's own dark theme. Without this, the
+        // WebView's default background can briefly show through as a flash
+        // whenever Android has to recompose its surface — most noticeably
+        // right after the app is brought back from the background, where
+        // the system may have reclaimed its GPU surface under memory
+        // pressure. This doesn't change any page content, only what shows
+        // through for the instant before the page paints over it.
+        try {
+            getBridge().getWebView().setBackgroundColor(android.graphics.Color.parseColor("#141615"));
+        } catch (Exception ignored) {
+            // Non-fatal cosmetic touch — never worth crashing the app over.
+        }
+
         // The system normally drops the splash the instant the Activity's
         // window has drawn ANY frame — which can be before the WebView has
         // actually painted the real page, showing as a brief black flash
         // right after the logo. A blind fixed delay was tried before and
-        // still wasn't always enough on slower devices, so this now polls a
-        // precise signal instead: index.html's native-bridge script calls
+        // still wasn't always enough on slower devices, so this instead
+        // polls a precise signal: index.html's native-bridge script calls
         // AppBoot.ready() itself, via double-requestAnimationFrame, the
         // instant the browser has genuinely painted a real frame of the
         // app. The splash drops exactly then — no earlier (no flash) and no
-        // later than necessary (no artificial delay). MAX_SPLASH_MS is only
-        // a safety net in case that signal is ever missed, so the splash
-        // can never hang indefinitely.
+        // later than necessary. MAX_SPLASH_MS is only a safety net for the
+        // rare case that signal is missed entirely, so the splash can never
+        // hang indefinitely — kept short (not the earlier 1500ms) so that
+        // if the signal IS ever missed, launches still feel fast rather
+        // than silently falling back to a long worst-case wait every time.
         final long splashStart = System.currentTimeMillis();
-        final long MAX_SPLASH_MS = 1500;
+        final long MAX_SPLASH_MS = 500;
         splashScreen.setKeepOnScreenCondition(() ->
                 !AppBootPlugin.ready && (System.currentTimeMillis() - splashStart) < MAX_SPLASH_MS);
         splashScreen.setOnExitAnimationListener(splashScreenView -> splashScreenView.remove());

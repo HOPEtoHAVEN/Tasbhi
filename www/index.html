@@ -1525,11 +1525,13 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   if(AppBoot&&AppBoot.ready){
    requestAnimationFrame(function(){
     requestAnimationFrame(function(){
-     AppBoot.ready().catch(function(){});
+     AppBoot.ready().catch(function(e){diagLog('appboot-failed',e&&e.message)});
     });
    });
+  }else{
+   diagLog('appboot-missing','AppBoot plugin not available at boot — splash will rely on its safety-net timeout instead of the real paint signal');
   }
- }catch(e){}
+ }catch(e){diagLog('appboot-threw',e&&e.message)}
 
  /* Match status bar + nav bar to the app's own dark theme */
  try{
@@ -1554,14 +1556,26 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
     many motors have a narrow usable range, so a tight spread near the top
     felt identical even when amplitude was technically changing. */
  var intensitySteps=[[28,'Light'],[90,'Medium'],[170,'Strong'],[255,'Max']];
+ /* On a motor that does NOT report amplitude-control support (common on
+    budget/MIUI devices — confirmed to be most phones' real-world case, not
+    a rare exception), amplitude is physically impossible to vary from an
+    app, so every level was buzzing identically. The only other real lever
+    left is how LONG the motor runs: a short sharp buzz reads as "light",
+    a long one reads as "strong/max", even at the same fixed strength. This
+    multiplier only kicks in once we've confirmed amplitude control is
+    unavailable (ampSupported===false below) — devices that DO support real
+    amplitude keep using that instead, untouched. */
+ var durationMultipliers=[0.5,0.8,1.15,1.6];
  var intensityIndex=(function(){var i=Number(localStorage.getItem(INTENSITY_KEY));return Number.isInteger(i)&&i>=0&&i<intensitySteps.length?i:3})();
  var ampSupported=null; // null = not checked yet, true/false = known
 
  function vibrateOne(ms){
   if(ms<=0)return;
   var amp=intensitySteps[intensityIndex][0];
-  if(VibrationIntensity&&VibrationIntensity.vibrate){VibrationIntensity.vibrate({duration:ms,amplitude:amp}).catch(function(){});}
-  else if(Haptics&&Haptics.vibrate){Haptics.vibrate({duration:ms}).catch(function(){});}
+  var eff=ms;
+  if(ampSupported===false)eff=Math.max(8,Math.min(1000,Math.round(ms*durationMultipliers[intensityIndex])));
+  if(VibrationIntensity&&VibrationIntensity.vibrate){VibrationIntensity.vibrate({duration:eff,amplitude:amp}).catch(function(){});}
+  else if(Haptics&&Haptics.vibrate){Haptics.vibrate({duration:eff}).catch(function(){});}
  }
  navigator.vibrate=function(pattern){
   try{
@@ -1589,7 +1603,7 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   var note=document.getElementById('hapticNote');
   if(!note)return;
   if(ampSupported===true)note.textContent='Your phone\'s motor reports real strength control — '+label+' selected. Silent mode, DND and system haptic settings may still block vibration.';
-  else if(ampSupported===false)note.textContent='Your phone\'s vibration motor does NOT report support for real strength control — every level above will feel the same on this device (this is a hardware limit, not a bug). Your choice is still saved in case you switch devices later.';
+  else if(ampSupported===false)note.textContent='Your phone\'s motor doesn\'t report real strength control (common — this is a hardware limit, not a bug), so '+label+' is set by how LONG each buzz runs instead of how hard — shorter for Light, longer for Max. You should still feel a real difference between levels.';
   else note.textContent='Checking this device\'s vibration motor…';
  }
  function showIntensityRow(){
