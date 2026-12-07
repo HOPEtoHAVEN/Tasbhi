@@ -75,17 +75,35 @@ jobs:
       # (GitHub's default is 90 days) and need a GitHub login to download.
       # A GitHub Release doesn't expire and its asset is a plain public
       # download link, so it's a far more durable place to actually send
-      # people the APK from. "latest" is a fixed, reusable tag — every
-      # build replaces its one asset rather than piling up old releases.
-      - name: Publish permanent download (GitHub Release)
+      # people the APK from.
+      #
+      # Every build gets its OWN permanent release (tagged build-<sha>) that
+      # is never deleted or overwritten — so a previous version is always
+      # still there to roll back to if a new change turns out unwanted.
+      # "latest" is a separate, deliberately overwritten pointer release
+      # that always holds today's newest build, purely for convenience (a
+      # single link that never changes) — it never replaces or deletes any
+      # build-<sha> release, those are the permanent, real history.
+      - name: Publish this build's permanent release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHA=$(git rev-parse --short HEAD)
           cp android/app/build/outputs/apk/release/app-release.apk "tasbih-pro-$SHA.apk"
+          gh release create "build-$SHA" "tasbih-pro-$SHA.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Tasbih Pro (build $SHA)" \
+            --notes "Permanent build from commit $SHA. This specific version is never deleted or replaced — keep this link if you may ever want to roll back to it." \
+            --latest=false
+
+      - name: Update the "latest" convenience pointer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA=$(git rev-parse --short HEAD)
           gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create latest "tasbih-pro-$SHA.apk" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Tasbih Pro (build $SHA)" \
-            --notes "Automated build from commit $SHA. Always the current version — installs over the existing app, no uninstall needed." \
+            --title "Tasbih Pro — latest (build $SHA)" \
+            --notes "Always the newest version — installs over the existing app, no uninstall needed. Older versions stay permanently available at the repo's Releases page if you ever want to roll back." \
             --latest
