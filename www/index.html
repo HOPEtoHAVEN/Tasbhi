@@ -1556,26 +1556,28 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
     many motors have a narrow usable range, so a tight spread near the top
     felt identical even when amplitude was technically changing. */
  var intensitySteps=[[28,'Light'],[90,'Medium'],[170,'Strong'],[255,'Max']];
- /* On a motor that does NOT report amplitude-control support (common on
-    budget/MIUI devices — confirmed to be most phones' real-world case, not
-    a rare exception), amplitude is physically impossible to vary from an
-    app, so every level was buzzing identically. The only other real lever
-    left is how LONG the motor runs: a short sharp buzz reads as "light",
-    a long one reads as "strong/max", even at the same fixed strength. This
-    multiplier only kicks in once we've confirmed amplitude control is
-    unavailable (ampSupported===false below) — devices that DO support real
-    amplitude keep using that instead, untouched. */
- var durationMultipliers=[0.5,0.8,1.15,1.6];
+ /* Real-world finding (reported directly, confirmed by investigation): even
+    on a motor that DOES report amplitude-control support, cheap ERM
+    vibration motors (what most Android phones actually ship) have such a
+    narrow real torque range that varying amplitude alone is barely
+    perceptible — Light and Max end up feeling almost the same regardless.
+    So intensity is no longer just "how hard" (amplitude, hardware-gated
+    and often ineffective) — it's now also "how it's shaped over time": the
+    native plugin turns each level into a real multi-pulse pattern (Light =
+    one soft pulse, Max = a quick burst of three), the same principle
+    behind Android's/iOS's own built-in "double click"/"heavy click"
+    haptic effects. Pulse timing works identically on every motor, so this
+    is felt even on hardware where amplitude control does nothing at all.
+    `level` (0-3) drives the native pattern; amplitude is still sent too
+    and used as an extra layer wherever the motor actually supports it. */
  var intensityIndex=(function(){var i=Number(localStorage.getItem(INTENSITY_KEY));return Number.isInteger(i)&&i>=0&&i<intensitySteps.length?i:3})();
- var ampSupported=null; // null = not checked yet, true/false = known
+ var ampSupported=null; // null = not checked yet, true/false = known — informational only now
 
  function vibrateOne(ms){
   if(ms<=0)return;
   var amp=intensitySteps[intensityIndex][0];
-  var eff=ms;
-  if(ampSupported===false)eff=Math.max(8,Math.min(1000,Math.round(ms*durationMultipliers[intensityIndex])));
-  if(VibrationIntensity&&VibrationIntensity.vibrate){VibrationIntensity.vibrate({duration:eff,amplitude:amp}).catch(function(){});}
-  else if(Haptics&&Haptics.vibrate){Haptics.vibrate({duration:eff}).catch(function(){});}
+  if(VibrationIntensity&&VibrationIntensity.vibrate){VibrationIntensity.vibrate({duration:ms,amplitude:amp,level:intensityIndex}).catch(function(){});}
+  else if(Haptics&&Haptics.vibrate){Haptics.vibrate({duration:ms}).catch(function(){});}
  }
  navigator.vibrate=function(pattern){
   try{
@@ -1602,9 +1604,7 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   });
   var note=document.getElementById('hapticNote');
   if(!note)return;
-  if(ampSupported===true)note.textContent='Your phone\'s motor reports real strength control — '+label+' selected. Silent mode, DND and system haptic settings may still block vibration.';
-  else if(ampSupported===false)note.textContent='Your phone\'s motor doesn\'t report real strength control (common — this is a hardware limit, not a bug), so '+label+' is set by how LONG each buzz runs instead of how hard — shorter for Light, longer for Max. You should still feel a real difference between levels.';
-  else note.textContent='Checking this device\'s vibration motor…';
+  note.textContent=label+' selected — each level is a different real pulse pattern (Max is a quick triple-pulse burst, Light is one soft pulse), so it\'s felt on every phone, not just ones with a fancy vibration motor. Silent mode, DND and system haptic settings may still block vibration.';
  }
  function showIntensityRow(){
   var row=document.getElementById('intensityRow'),label=document.getElementById('intensityLabel');
