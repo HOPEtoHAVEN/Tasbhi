@@ -700,6 +700,14 @@ footer{
    <button class="mbtn glass full" id="bmWake" type="button" aria-pressed="false">Keep screen awake: Off</button>
    <button class="mbtn glass full hide" id="bmBgLife" type="button">Keep app alive in background</button>
    <div class="mmeta" id="bmAutoBackup">Auto backup to your Google account: on. Android backs this app's data up on its own schedule (phone idle, charging, on Wi-Fi) — this app also nudges it to check sooner every time you close the app. Still keep a manual backup below for anything important.</div>
+   <div class="msub hide" id="reminderLabel">Remind me to back up</div>
+   <div class="haptic-options four hide" id="reminderRow" role="group" aria-label="Backup reminder frequency">
+    <button class="pchip" id="remOff" type="button" aria-pressed="false">Off</button>
+    <button class="pchip" id="remWeek" type="button" aria-pressed="false">1 week</button>
+    <button class="pchip" id="remTwoWeek" type="button" aria-pressed="false">2 weeks</button>
+    <button class="pchip" id="remMonth" type="button" aria-pressed="false">1 month</button>
+   </div>
+   <div class="mmeta hide" id="reminderStatus"></div>
    <button class="mbtn glass full hide" id="bmUpdate" type="button">Check for updates</button>
    <div class="mmeta hide" id="bmUpdateStatus"></div>
    <button class="mbtn glass full hide" id="bmDiag" type="button">Export diagnostics log</button>
@@ -1512,6 +1520,7 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
  var Plugins=Capacitor.Plugins||{};
  var Filesystem=Plugins.Filesystem,Share=Plugins.Share,Haptics=Plugins.Haptics,StatusBar=Plugins.StatusBar;
  var VibrationIntensity=Plugins.VibrationIntensity,BackgroundLife=Plugins.BackgroundLife;
+ var LocalNotifications=Plugins.LocalNotifications;
  var AppBoot=Plugins.AppBoot;
 
  /* ---------- SPLASH HANDOFF: tell native "the real UI is painted now" ----------
@@ -1657,6 +1666,77 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   }
  }
 
+ /* ---------- Backup reminder (local notification) ----------
+    A plain nudge so a manual backup never gets forgotten — separate from
+    the automatic Google-account backup, which is silent/invisible by
+    design. Off by default (needs the user to opt in, since it needs a
+    real notification permission). The countdown always restarts from the
+    moment of the last successful manual export, not a fixed calendar date
+    — so doing a backup today always buys the full chosen interval again,
+    whether or not a previous reminder was ever seen. */
+ var REMINDER_KEY='tasbih_backup_reminder_v1';
+ var LAST_BACKUP_EPOCH_KEY='tasbih_last_backup_epoch_v1';
+ var REMINDER_ID=90001;
+ var reminderIntervals={week:7*86400000,'two-weeks':14*86400000,month:30*86400000};
+ var reminderLabels={'0':'Off',week:'1 week',"two-weeks":'2 weeks',month:'1 month'};
+ function reminderChoice(){try{var v=localStorage.getItem(REMINDER_KEY);return v&&reminderIntervals[v]?v:'0'}catch{return '0'}}
+ function lastBackupEpoch(){try{var v=parseInt(localStorage.getItem(LAST_BACKUP_EPOCH_KEY),10);return Number.isFinite(v)?v:Date.now()}catch{return Date.now()}}
+ function renderReminderUI(){
+  var choice=reminderChoice();
+  for(const [id,key] of [['remOff','0'],['remWeek','week'],['remTwoWeek','two-weeks'],['remMonth','month']]){
+   var el=$(id);if(!el)continue;var sel=key===choice;el.classList.toggle('sel',sel);el.setAttribute('aria-pressed',String(sel));
+  }
+  var status=$('reminderStatus');if(!status)return;
+  status.classList.remove('hide');
+  if(choice==='0')status.textContent='No backup reminders scheduled.';
+  else{
+   var next=lastBackupEpoch()+reminderIntervals[choice];
+   status.textContent='Reminding every '+reminderLabels[choice]+' — next around '+new Date(next).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' (resets whenever you do a manual backup).';
+  }
+ }
+ async function armReminder(){
+  if(!LocalNotifications)return;
+  var choice=reminderChoice();
+  try{await LocalNotifications.cancel({notifications:[{id:REMINDER_ID}]})}catch(e){}
+  if(choice==='0')return;
+  var fireAt=new Date(Math.max(Date.now()+60000,lastBackupEpoch()+reminderIntervals[choice]));
+  try{
+   await LocalNotifications.createChannel({id:'backup_reminders',name:'Backup reminders',description:'Reminds you to back up your Tasbih data',importance:3});
+  }catch(e){}
+  try{
+   await LocalNotifications.schedule({notifications:[{
+    id:REMINDER_ID,
+    title:'Back up your Tasbih data',
+    body:'It’s been a while — tap to open Tasbih Pro and save a fresh backup.',
+    channelId:'backup_reminders',
+    schedule:{at:fireAt,every:choice,allowWhileIdle:true}
+   }]});
+  }catch(e){diagLog('reminder-schedule-failed',e&&e.message)}
+ }
+ async function setReminderChoice(key){
+  try{localStorage.setItem(REMINDER_KEY,key)}catch(e){}
+  if(key!=='0'&&LocalNotifications){
+   try{
+    var perm=await LocalNotifications.checkPermissions();
+    if(perm.display!=='granted'){perm=await LocalNotifications.requestPermissions()}
+    if(perm.display!=='granted'){
+     toast('Notification permission denied — can’t remind you',2600);
+     try{localStorage.setItem(REMINDER_KEY,'0')}catch(e){}
+     renderReminderUI();return;
+    }
+   }catch(e){diagLog('reminder-permission-failed',e&&e.message)}
+  }
+  renderReminderUI();await armReminder();
+ }
+ if($('remOff'))$('remOff').onclick=()=>setReminderChoice('0');
+ if($('remWeek'))$('remWeek').onclick=()=>setReminderChoice('week');
+ if($('remTwoWeek'))$('remTwoWeek').onclick=()=>setReminderChoice('two-weeks');
+ if($('remMonth'))$('remMonth').onclick=()=>setReminderChoice('month');
+ if(LocalNotifications){
+  for(const id of ['reminderLabel','reminderRow'])if($(id))$(id).classList.remove('hide');
+  renderReminderUI();armReminder();
+ }
+
  /* ---------- Export diagnostics log ----------
     Shares the last ~40 captured JS errors (if any) as a plain text file via
     the same Filesystem+Share path already used for backups. Nothing is ever
@@ -1732,6 +1812,8 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
     await Share.share({title:'Tasbih Backup',text:'Tasbih Pro backup',url:written.uri,dialogTitle:'Save or share backup'});
     putLocal(DOWNLOAD,new Date().toLocaleString('en-IN'));
     putLocal(DOWNLOAD_REV,backupIdentity());
+    try{localStorage.setItem(LAST_BACKUP_EPOCH_KEY,String(Date.now()))}catch(e){}
+    if(typeof renderReminderUI==='function'){renderReminderUI();armReminder()}
     refreshBackup();
     toast('Backup ready — choose where to save it',2600);
    }catch(err){
