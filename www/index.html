@@ -1699,17 +1699,25 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
   var choice=reminderChoice();
   try{await LocalNotifications.cancel({notifications:[{id:REMINDER_ID}]})}catch(e){}
   if(choice==='0')return;
-  var fireAt=new Date(Math.max(Date.now()+60000,lastBackupEpoch()+reminderIntervals[choice]));
   try{
    await LocalNotifications.createChannel({id:'backup_reminders',name:'Backup reminders',description:'Reminds you to back up your Tasbih data',importance:3});
   }catch(e){}
   try{
+   /* Deliberately NOT passing `at` alongside `every`: the native plugin
+      only treats a schedule as truly repeating when `at` is absent — with
+      both set, it silently schedules a ONE-TIME alarm at `at` and never
+      repeats on its own (confirmed by reading the plugin's own Android
+      source). Passing only `every` makes it compute its own first fire as
+      "now + one interval" and repeat indefinitely from there, which is
+      exactly right here anyway: this function is already re-run (so the
+      schedule restarts fresh from "now") every time the user changes the
+      setting or completes a manual backup. */
    await LocalNotifications.schedule({notifications:[{
     id:REMINDER_ID,
     title:'Back up your Tasbih data',
     body:'It’s been a while — tap to open Tasbih Pro and save a fresh backup.',
     channelId:'backup_reminders',
-    schedule:{at:fireAt,every:choice,allowWhileIdle:true}
+    schedule:{every:choice,allowWhileIdle:true}
    }]});
   }catch(e){diagLog('reminder-schedule-failed',e&&e.message)}
  }
@@ -1732,10 +1740,16 @@ queue=withLock(boot).catch(()=>{finishBoot();toast('Storage recovery failed — 
  if($('remWeek'))$('remWeek').onclick=()=>setReminderChoice('week');
  if($('remTwoWeek'))$('remTwoWeek').onclick=()=>setReminderChoice('two-weeks');
  if($('remMonth'))$('remMonth').onclick=()=>setReminderChoice('month');
- if(LocalNotifications){
-  for(const id of ['reminderLabel','reminderRow'])if($(id))$(id).classList.remove('hide');
-  renderReminderUI();armReminder();
- }
+ /* Defensively isolated: this whole block sits ahead of the diagnostics,
+    update-check and export/import wiring below in the same shared IIFE,
+    so any future regression here must never be able to throw synchronously
+    and take those other features down with it. */
+ try{
+  if(LocalNotifications){
+   for(const id of ['reminderLabel','reminderRow'])if($(id))$(id).classList.remove('hide');
+   renderReminderUI();armReminder();
+  }
+ }catch(e){diagLog('reminder-setup-failed',e&&e.message)}
 
  /* ---------- Export diagnostics log ----------
     Shares the last ~40 captured JS errors (if any) as a plain text file via
